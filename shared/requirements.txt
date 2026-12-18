@@ -1,0 +1,8 @@
+numpy>=1.26
+opencv-python-headless>=4.10
+pydantic-settings>=2.3
+SQLAlchemy>=2.0.30
+psycopg[binary]>=3.2
+pgvector>=0.3
+redis>=5.0
+onnxruntime>=1.18
