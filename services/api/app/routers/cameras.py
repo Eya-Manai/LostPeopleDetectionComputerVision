@@ -1,16 +1,18 @@
+import json
+
 import redis
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from findback_common.bus import connect
+from findback_common.bus import FRAME_KEY, HEARTBEAT_KEY, STATS_KEY, connect
 from findback_common.config import get_settings
 from findback_common.db import get_session
 from findback_common.orm import Camera, User
 
 from ..audit import audit
 from ..schemas import CameraIn, CameraOut
-from ..security import ADMIN, ANY
+from ..security import ADMIN, ANY, current_user_query
 
 router = APIRouter(prefix="/cameras", tags=["cameras"])
 cfg = get_settings()
@@ -19,7 +21,7 @@ _r = connect(cfg.redis_url)
 
 def _out(c: Camera) -> CameraOut:
     try:
-        online = bool(_r.exists(f"camera:heartbeat:{c.camera_code}"))
+        online = bool(_r.exists(HEARTBEAT_KEY.format(c.camera_code)))
     except redis.RedisError:
         online = False
     return CameraOut.model_validate(c).model_copy(update={"online": online})
@@ -51,3 +53,17 @@ def update_camera(camera_id: int, body: CameraIn, s: Session = Depends(get_sessi
         setattr(c, k, v)
     audit(s, user, "camera.update", "camera", c.id)
     return _out(c)
+
+@router.get("/{camera_code}/frame.jpg", responses={200: {"content": {"image/jpeg": {}}}, 204: {}})
+def live_frame(camera_code: str, _: User = Depends(current_user_query)):
+    """Latest analysed frame of a running camera, boxes drawn (the dashboard polls it ~5x/s).
+    204 = the camera worker is not sending frames. Auth: Bearer header or ?token= (for <img>)."""
+    try:
+        jpg, stats = _r.mget(FRAME_KEY.format(camera_code), STATS_KEY.format(camera_code))
+    except redis.RedisError:
+        raise HTTPException(503, "Redis unavailable")
+    if jpg is None:
+        return Response(status_code=204)
+    st = json.loads(stats) if stats else {}
+    return Response(jpg, media_type="image/jpeg", headers={
+        "Cache-Control": "no-store", "X-Faces": str(st.get("faces", 0)), "X-Persons": str(st.get("persons", 0))})

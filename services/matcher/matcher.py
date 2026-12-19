@@ -10,7 +10,8 @@ from datetime import datetime, timezone
 import redis
 from sqlalchemy import text
 
-from findback_common.bus import CHANNEL_ALERTS, STREAM_DETECTIONS, STREAM_FACES, FaceObservation, connect
+from findback_common.bus import (CHANNEL_ALERTS, LABELS_KEY, STREAM_DETECTIONS, STREAM_FACES, FaceObservation,
+                                 connect)
 from findback_common.config import get_settings
 from findback_common.db import session_scope
 from findback_common.orm import Camera, Detection, Person
@@ -46,6 +47,8 @@ class Matcher:
         self.r = connect(cfg.redis_url)
         self.voter = TrackVoter(cfg.vote_window_s, cfg.vote_min_hits, cfg.alert_cooldown_s)
         self._cameras: dict[str, int] = {}
+        self._people: dict[int, tuple[str, str | None, float]] = {}   # id -> (code, name, cached_at)
+        self._alerted: dict[tuple[str, int], int] = {}                 # (camera, track) -> person_id
         self._n = 0
         try:
             self.r.xgroup_create(STREAM_FACES, GROUP, id="0", mkstream=True)
@@ -67,6 +70,26 @@ class Matcher:
         with session_scope() as s:
             return [(r.person_id, float(r.sim), r.photo_id) for r in s.execute(KNN_SQL, {"emb": vec})]
 
+    def person(self, pid: int) -> tuple[str, str | None]:
+        cached = self._people.get(pid)
+        if cached is None or time.time() - cached[2] > 60:
+            with session_scope() as s:
+                p = s.get(Person, pid)
+                cached = (p.person_code, p.full_name, time.time()) if p else (f"#{pid}", None, time.time())
+            self._people[pid] = cached
+        return cached[0], cached[1]
+
+    def label(self, obs: FaceObservation, pid: int, sim: float, state: str) -> None:
+        """Tell the camera worker who this face track is, so the live view can draw the name."""
+        code, name = self.person(pid)
+        key = LABELS_KEY.format(obs.camera_code)
+        try:
+            self.r.hset(key, str(obs.track_id), json.dumps(
+                {"state": state, "person_id": pid, "person_code": code, "name": name, "sim": round(sim, 3)}))
+            self.r.expire(key, 15)
+        except redis.RedisError:
+            pass
+
     def handle(self, obs: FaceObservation) -> Alert | None:
         if obs.quality < MIN_QUALITY:
             return None
@@ -75,8 +98,15 @@ class Matcher:
             return None
         pid, sim, photo_id = winner
         log.debug("cam=%s track=%d -> person %d sim=%.3f", obs.camera_code, obs.track_id, pid, sim)
-        return self.voter.add(obs.camera_code, obs.track_id,
-                              Vote(ts=obs.ts, person_id=pid, sim=sim, payload=(obs, photo_id)))
+        alert = self.voter.add(obs.camera_code, obs.track_id,
+                               Vote(ts=obs.ts, person_id=pid, sim=sim, payload=(obs, photo_id)))
+        track = (obs.camera_code, obs.track_id)
+        if alert:
+            self._alerted[track] = pid
+            if len(self._alerted) > 5000:
+                self._alerted.clear()
+        self.label(obs, pid, sim, "alert" if self._alerted.get(track) == pid else "match")
+        return alert
 
     def record(self, alert: Alert) -> None:
         obs, photo_id = alert.best.payload

@@ -37,7 +37,10 @@ class ArcFaceEmbedder:
     def __init__(self, model_path: str | Path):
         if not Path(model_path).exists():
             raise FileNotFoundError(f"ArcFace model not found: {model_path}")
-        self.session = ort.InferenceSession(str(model_path), providers=["CPUExecutionProvider"])
+        opts = ort.SessionOptions()
+        opts.intra_op_num_threads = 4                                # leave cores for the other services
+        opts.add_session_config_entry("session.intra_op.allow_spinning", "0")   # no busy-waiting
+        self.session = ort.InferenceSession(str(model_path), opts, providers=["CPUExecutionProvider"])
         self.input_name = self.session.get_inputs()[0].name
 
     def embed(self, image: np.ndarray, face: DetectedFace) -> DetectedFace:

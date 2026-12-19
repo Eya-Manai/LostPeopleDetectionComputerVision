@@ -46,7 +46,8 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="FindBack API", version="1.0", lifespan=lifespan,
               description="Missing / wanted person detection - human-in-the-loop review.")
 app.add_middleware(CORSMiddleware, allow_origins=[o.strip() for o in cfg.cors_origins.split(",")],
-                   allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
+                   allow_credentials=True, allow_methods=["*"], allow_headers=["*"],
+                   expose_headers=["X-Faces", "X-Persons"])
 
 for r in (auth.router, persons.router, cameras.router, detections.router, search.router,
           videos.router, files.router, ws.router):

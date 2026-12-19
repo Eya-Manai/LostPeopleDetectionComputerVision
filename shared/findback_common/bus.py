@@ -11,6 +11,13 @@ CHANNEL_ALERTS = "alerts"         # pub/sub fan-out to dashboards
 STREAM_VIDEO_JOBS = "video_jobs"  # uploaded videos waiting to be analysed
 FACES_MAXLEN = 5000               # cap memory: old frames are useless anyway
 
+# live view: the camera worker stores its latest annotated frame, the matcher labels the tracks
+FRAME_KEY = "camera:frame:{}"     # JPEG with the face boxes drawn, per camera_code
+LABELS_KEY = "camera:labels:{}"   # hash track_id -> json {state, person_code, name, sim}
+HEARTBEAT_KEY = "camera:heartbeat:{}"
+STATS_KEY = "camera:stats:{}"      # json header of the latest frame {code, ts, vfps, afps, faces, persons}
+LIVE_CHANNEL = "live:{}"           # pub/sub: every live frame = json header + b"\n" + JPEG
+
 
 @dataclass
 class FaceObservation:

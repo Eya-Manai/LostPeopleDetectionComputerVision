@@ -1,0 +1,23 @@
+{
+  "name": "findback",
+  "private": true,
+  "scripts": {
+    "dev": "npm run infra && concurrently -k -n api,reco,match,video,web -c blue,magenta,yellow,cyan,green \"npm:api\" \"npm:recognition\" \"npm:matcher\" \"npm:video-worker\" \"npm:web\"",
+    "dev:live": "npm run infra && concurrently -k -n api,reco,match,video,cam,web -c blue,magenta,yellow,cyan,red,green \"npm:api\" \"npm:recognition\" \"npm:matcher\" \"npm:video-worker\" \"npm:cameras\" \"npm:web\"",
+    "infra": "docker compose up -d --wait",
+    "api": ".venv\\Scripts\\python.exe -m uvicorn app.main:app --app-dir services/api --port 8000 --reload --reload-dir services/api --reload-dir shared",
+    "recognition": ".venv\\Scripts\\python.exe -m uvicorn app:app --app-dir services/recognition --port 8001",
+    "matcher": ".venv\\Scripts\\python.exe services/matcher/matcher.py",
+    "video-worker": "cross-env MODE=jobs .venv\\Scripts\\python.exe services/camera_worker/worker.py",
+    "camera": ".venv\\Scripts\\python.exe services/camera_worker/worker.py",
+    "cameras": "cross-env MODE=fleet .venv\\Scripts\\python.exe services/camera_worker/worker.py",
+    "youtube-camera": ".venv\\Scripts\\python.exe scripts/add_youtube_camera.py",
+    "notifier": ".venv\\Scripts\\python.exe services/notifier/notifier.py",
+    "web": "npm --prefix dashboard run dev",
+    "stop": "docker compose stop"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.0",
+    "cross-env": "^7.0.3"
+  }
+}

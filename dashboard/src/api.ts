@@ -36,6 +36,20 @@ export function fileUrl(rel: string | null | undefined): string {
   return rel ? `${API_URL}/files/${rel}?token=${encodeURIComponent(getToken() ?? "")}` : "";
 }
 
+/** Latest analysed frame of a camera (boxes drawn by the camera worker). null = camera not streaming. */
+export async function fetchLiveFrame(code: string, signal?: AbortSignal):
+  Promise<{ blob: Blob; faces: number; persons: number } | null> {
+  const res = await fetch(`${API_URL}/cameras/${encodeURIComponent(code)}/frame.jpg`, {
+    headers: { Authorization: `Bearer ${getToken() ?? ""}` }, cache: "no-store", signal,
+  });
+  if (res.status !== 200) return null;
+  return {
+    blob: await res.blob(),
+    faces: Number(res.headers.get("X-Faces") ?? 0),
+    persons: Number(res.headers.get("X-Persons") ?? 0),
+  };
+}
+
 export class ApiError extends Error {
   constructor(public status: number, message: string) { super(message); }
 }
@@ -87,8 +101,16 @@ export const api = {
 
   cameras: () => request<Camera[]>("/cameras"),
   createCamera: (c: Partial<Camera>) => request<Camera>("/cameras", { method: "POST", body: json(c) }),
+  updateCamera: (c: Camera) => {
+    const { id, online: _online, ...body } = c;     // PUT expects the full CameraIn
+    return request<Camera>(`/cameras/${id}`, { method: "PUT", body: json(body) });
+  },
 
   detections: (q = "") => request<Detection[]>(`/detections${q}`),
+  /** Erase alerts and their photos. No status = every alert + the whole snapshots folder. */
+  deleteDetections: (status = "") =>
+    request<{ deleted: number; files: number }>(`/detections${status ? `?status=${status}` : ""}`, { method: "DELETE" }),
+  deleteDetection: (id: string) => request<void>(`/detections/${id}`, { method: "DELETE" }),
   stats: () => request<Record<string, any>>("/detections/stats"),
   review: (id: string, status: "confirmed" | "rejected", note: string, markFound: boolean) =>
     request<Detection>(`/detections/${id}/review`, {

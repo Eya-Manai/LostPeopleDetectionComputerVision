@@ -1,19 +1,22 @@
 
+import shutil
 import uuid
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
+from findback_common.config import get_settings
 from findback_common.db import get_session
 from findback_common.orm import Camera, Detection, Person, PersonPhoto, User
 
 from ..audit import audit
 from ..schemas import DetectionOut, ReviewIn
-from ..security import ANY, OPERATOR
+from ..security import ADMIN, ANY, OPERATOR
 
 router = APIRouter(prefix="/detections", tags=["detections"])
+cfg = get_settings()
 
 
 def _query():
@@ -93,3 +96,44 @@ def review(det_id: uuid.UUID, body: ReviewIn, s: Session = Depends(get_session),
           mark_person_found=body.mark_person_found)
     s.flush()
     return get_detection(det_id, s, user)
+
+def _erase_files(d: Detection) -> int:
+    """Delete the scene snapshot and face crop of one alert from disk."""
+    n = 0
+    for rel in (d.snapshot_path, d.face_crop_path):
+        if rel:
+            f = cfg.data_dir / rel
+            if f.exists():
+                f.unlink()
+                n += 1
+    return n
+
+
+@router.delete("", status_code=200)
+def delete_detections(status: str | None = None, s: Session = Depends(get_session), user: User = Depends(ADMIN)):
+    """Erase alerts AND their photos (scene snapshot + face crop).
+    No `status` = erase every alert, and wipe the whole snapshots folder (also leftover files)."""
+    stmt = select(Detection)
+    if status:
+        stmt = stmt.where(Detection.status == status)
+    rows = list(s.scalars(stmt))
+    files = sum(_erase_files(d) for d in rows)
+    s.execute(delete(Detection).where(Detection.id.in_([d.id for d in rows])))
+    if not status:
+        if cfg.snapshots_dir.exists():
+            files += sum(1 for f in cfg.snapshots_dir.rglob("*") if f.is_file())
+            shutil.rmtree(cfg.snapshots_dir, ignore_errors=True)
+        cfg.snapshots_dir.mkdir(parents=True, exist_ok=True)
+    audit(s, user, "detection.delete_all", "detection", None, status=status, count=len(rows), files=files)
+    return {"deleted": len(rows), "files": files}
+
+
+@router.delete("/{det_id}", status_code=204)
+def delete_detection(det_id: uuid.UUID, s: Session = Depends(get_session), user: User = Depends(ADMIN)):
+    """Erase one alert and its photos."""
+    d = s.get(Detection, det_id)
+    if d is None:
+        raise HTTPException(404, "Detection not found")
+    _erase_files(d)
+    audit(s, user, "detection.delete", "detection", d.id)
+    s.delete(d)

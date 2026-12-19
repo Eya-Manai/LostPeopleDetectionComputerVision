@@ -4,6 +4,7 @@ import { BrowserRouter } from "react-router-dom";
 import App from "./App";
 import { AuthProvider } from "./auth";
 import "./styles.css";
+import "./theme";        // applies the saved light/dark theme before the first render
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>

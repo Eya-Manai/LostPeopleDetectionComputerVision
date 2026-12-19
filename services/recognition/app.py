@@ -9,12 +9,15 @@ from fastapi import FastAPI, File, HTTPException, UploadFile
 from pydantic import BaseModel
 
 from findback_common.config import get_settings
+from findback_common.perf import disable_power_throttling
 from findback_common.vision.detector import FaceDetector
 from findback_common.vision.factory import create_embedder
 
 log = logging.getLogger("recognition")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
 cfg = get_settings()
+disable_power_throttling()   # stay on the fast cores (Windows hybrid CPUs)
+cv2.setNumThreads(4)   # leave CPU for the camera worker (default = every core)
 
 app = FastAPI(title="FindBack recognition-service", version="1.0")
 detector = FaceDetector(cfg.models_dir / cfg.detector_model, cfg.det_score_threshold, min_face=cfg.min_face_size)
@@ -49,11 +52,13 @@ def faces(image: UploadFile = File(...)):
     if img is None:
         raise HTTPException(400, "Could not decode image (send JPEG or PNG)")
 
-    t0 = time.perf_counter()
     with _lock:
+        t0 = time.perf_counter()                 # measured inside the lock: compute time, not queueing
         found = detector.detect(img)
+        t_det = time.perf_counter()
         found = [embedder.embed(img, f) for f in found]
-    ms = (time.perf_counter() - t0) * 1000
+        ms = (time.perf_counter() - t0) * 1000
+    log.debug("detect %.0f ms, embed %d faces %.0f ms", (t_det - t0) * 1000, len(found), ms - (t_det - t0) * 1000)
 
     return FacesResponse(
         width=img.shape[1], height=img.shape[0], latency_ms=round(ms, 1),

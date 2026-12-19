@@ -2,9 +2,10 @@ import { useEffect, useRef, useState } from "react";
 import { API_URL, getToken } from "../api";
 
 export interface LiveAlert {
-  id: string; person_code: string; full_name: string | null; category: string;
+  id: string; person_id: number; person_code: string; full_name: string | null; category: string;
   camera_code: string; camera_name: string | null; address: string | null;
-  score: number; hits: number; detected_at: string;
+  lat: number | null; lon: number | null; score: number; hits: number; detected_at: string;
+  snapshot_path: string; face_crop_path: string | null; status: string;
 }
 
 export function useLiveAlerts(onAlert: (a: LiveAlert) => void) {

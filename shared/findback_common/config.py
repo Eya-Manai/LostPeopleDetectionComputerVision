@@ -17,7 +17,7 @@ class Settings(BaseSettings):
     # --- infrastructure
     database_url: str = "postgresql+psycopg://findback:findback@localhost:5433/findback"
     redis_url: str = "redis://localhost:6379/0"
-    recognition_url: str = "http://localhost:8001"
+    recognition_url: str = "http://127.0.0.1:8001"   # not "localhost": on Windows it tries IPv6 first (+2 s)
     data_dir: Path = Path("./data")
     models_dir: Path = Path("./models")
 
@@ -38,9 +38,12 @@ class Settings(BaseSettings):
     # --- camera worker
     camera_code: str = "CAM01"
     source: str = "0"                # webcam index, file path, rtsp:// or http:// url
-    process_fps: float = 5.0         # frames analysed per second (not the video fps)
+    process_fps: float = 5.0         # frames ANALYSED per second (per live camera: a maximum, the CPU decides)
+    live_fps: float = 15.0           # frames per second SHOWN in the dashboard live view
+    live_analysis_fps: float = 8.0   # max frames ANALYSED per second per live camera (the CPU decides the real rate)
     video_start_time: str | None = None  # ISO time a recorded video started
     loop_video: bool = False
+    person_model: str = "yolox_nano.onnx"   # whole-body boxes in the live view ("" = off)
 
     # --- api / security
     jwt_secret: str = "change-me-in-.env"
