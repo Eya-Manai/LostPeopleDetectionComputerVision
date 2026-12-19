@@ -1,0 +1,11 @@
+
+from sqlalchemy.orm import Session
+
+from findback_common.orm import AuditLog, User
+
+
+def audit(s: Session, user: User | None, action: str, entity: str | None = None,
+          entity_id=None, **details) -> None:
+    s.add(AuditLog(user_id=user.id if user else None, action=action, entity=entity,
+                   entity_id=str(entity_id) if entity_id is not None else None,
+                   details=details or None))
